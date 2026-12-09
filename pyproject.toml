@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "latency-tester-8k"
+description = "USB input latency tester using a Great Scott Gadgets Cynthion"
+readme = "README.md"
+# The program is MIT, the gateware (the bitstreams inside) BSD-3-Clause.
+license = "MIT AND BSD-3-Clause"
+# Go in the wheel's .dist-info/licenses/.
+license-files = ["LICENSE-MIT", "LICENSE-BSD-3-Clause", "THIRD_PARTY_LICENSES.txt"]
+authors = [{ name = "Jacek Fedorynski" }]
+requires-python = ">=3.10"
+dependencies = [
+    "libusb1~=3.4",
+    # For the configure and flash commands.
+    "apollo-fpga~=1.1",
+]
+dynamic = ["version"]
+
+[project.scripts]
+latte = "latency_tester.cli:main"
+
+[tool.setuptools]
+packages = ["latency_tester"]
+
+[tool.setuptools.dynamic]
+version = { attr = "latency_tester.version.PACKAGE_VERSION" }
+
+# The gateware, put there by the workflow that builds the wheel.
+[tool.setuptools.package-data]
+latency_tester = ["bitstreams/*.bit"]

@@ -1,0 +1,43 @@
+name: gateware
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -x -e -o pipefail {0}
+jobs:
+  # The two bitstreams, for Cynthion r1.4.
+  gateware:
+    runs-on: ubuntu-24.04
+    env:
+      LUNA_PLATFORM: cynthion.gateware.platform:CynthionPlatformRev1D4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          # All of the history, for the tags: the gateware reports the
+          # version it was built from (git describe).
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install the toolchain
+        run: pip install -r requirements-build.txt
+      - name: Test
+        run: python -m unittest tests.test_enumeration tests.test_host_view tests.test_sim tests.test_analysis tests.test_schedule
+      - name: Build
+        run: |
+          python -m gateware.top --output latency-external-host.bit
+          python -m gateware.host_top --output latency-internal-host.bit
+      - uses: actions/upload-artifact@v7
+        with:
+          path: latency-external-host.bit
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: latency-internal-host.bit
+          archive: false
+          if-no-files-found: error

@@ -1,0 +1,109 @@
+name: build
+on:
+  push:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -x -e -o pipefail {0}
+jobs:
+  wheel:
+    uses: ./.github/workflows/wheel.yml
+
+  # The program as a single executable that needs no Python installed, made
+  # from the wheel, so with the two bitstreams inside as well.
+  app:
+    needs: [ wheel ]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win-x86_64
+          - os: macos-26
+            platform: mac-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: latency_tester_8k-*.whl
+          merge-multiple: true
+      - name: Install the wheel and PyInstaller
+        run: pip install latency_tester_8k-*.whl pyinstaller
+      - name: Build
+        run: |
+          # Everything comes from the installed wheel: its data files (the
+          # bitstreams) too.
+          options=(--collect-data latency_tester)
+          # apollo looks up its own version.
+          options+=(--copy-metadata apollo_fpga)
+          if [ "$RUNNER_OS" = macOS ]; then
+            # The libusb1 package only comes with the libusb library on
+            # Windows. It looks for it next to itself first, under this name.
+            brew list libusb >/dev/null 2>&1 || brew install libusb
+            cp -L "$(brew --prefix libusb)/lib/libusb-1.0.dylib" libusb-1.0.dylib
+            options+=(--add-binary libusb-1.0.dylib:usb1)
+          fi
+          cat > latte.py <<'END'
+          import sys
+          from latency_tester.cli import main
+          sys.exit(main())
+          END
+          # dist/latte, or dist/latte.exe.
+          pyinstaller --onefile --name latte "${options[@]}" latte.py
+          ls -l dist
+      - name: Test
+        run: |
+          # The wheel's version, asked while the installed one still has a
+          # libusb to load.
+          expected=$(latte version | tr -d '\r')
+          if [ "$RUNNER_OS" = macOS ]; then
+            # So that only the bundled libusb can be found.
+            brew uninstall --ignore-dependencies libusb
+          fi
+          # From another directory, away from everything used to build it.
+          mkdir empty
+          cd empty
+          ../dist/latte --help
+          # It knows its version.
+          test "$(../dist/latte version | tr -d '\r')" = "$expected"
+          test "$expected" != "?"
+          # With no Cynthion there, these still have to get as far as looking
+          # for one: with a working libusb, and for the second one with the
+          # bitstream that's inside.
+          output=$(../dist/latte status 2>&1 || true)
+          echo "$output"
+          grep -q "no Cynthion running the latency tester gateware found" <<<"$output"
+          output=$(../dist/latte configure --internal-host 2>&1 || true)
+          echo "$output"
+          grep -q "latency-internal-host.bit" <<<"$output"
+          grep -q "No Cynthion found" <<<"$output"
+      - name: Zip
+        id: zip
+        run: |
+          # The license files, from the installed wheel like everything else.
+          python - <<'END'
+          import shutil
+          from importlib.metadata import distribution
+          files = [f for f in distribution("latency-tester-8k").files if f.parent.name == "licenses"]
+          assert len(files) == 3, files
+          for f in files:
+              shutil.copy(f.locate(), "dist")
+          END
+          # Named after the version (the tag, or else the commit hash), with
+          # the executable and the license files inside. Python's zip keeps it
+          # executable.
+          zip="latency_tester_8k-$(dist/latte version | tr -d '\r')-${{ matrix.platform }}.zip"
+          (cd dist && python -m zipfile -c "../$zip" latte* LICENSE-MIT LICENSE-BSD-3-Clause THIRD_PARTY_LICENSES.txt)
+          python -m zipfile -l "$zip"
+          echo "path=$zip" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.zip.outputs.path }}
+          archive: false
+          if-no-files-found: error

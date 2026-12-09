@@ -1,0 +1,6 @@
+# To run latte.py from a checkout. (It also needs the libusb library itself, which
+# the libusb1 package only bundles on Windows.)
+libusb1~=3.4
+
+# For its configure and flash commands; everything else works without.
+apollo-fpga~=1.1

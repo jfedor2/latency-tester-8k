@@ -1,0 +1,10 @@
+# To build the gateware and load it onto the Cynthion. Get the submodules
+# first: git submodule update --init
+
+# The Cynthion package, from the submodule. Brings in Amaranth, LUNA, apollo
+# and libusb1, so this also covers running latte.py.
+-e deps/cynthion/cynthion/python
+
+# The FPGA toolchain.
+yowasp-yosys~=0.69
+yowasp-nextpnr-ecp5~=0.11

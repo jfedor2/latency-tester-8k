@@ -1,0 +1,7 @@
+[submodule "hurra-fpga"]
+	path = deps/hurra-fpga
+	url = https://github.com/jfedor2/hurra-fpga.git
+	branch = latency-tester
+[submodule "deps/cynthion"]
+	path = deps/cynthion
+	url = https://github.com/greatscottgadgets/cynthion.git

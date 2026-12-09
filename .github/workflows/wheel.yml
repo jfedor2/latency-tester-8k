@@ -1,0 +1,77 @@
+name: wheel
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -x -e -o pipefail {0}
+jobs:
+  gateware:
+    uses: ./.github/workflows/gateware.yml
+
+  # The program as a wheel for pip to install, with the two bitstreams
+  # inside for its configure and flash commands. The same file for every
+  # platform.
+  wheel:
+    needs: [ gateware ]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # All of the history, for the tags: the program knows the version
+          # it was built from (git describe).
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: latency-external-host.bit
+          path: latency_tester/bitstreams
+      - uses: actions/download-artifact@v8
+        with:
+          name: latency-internal-host.bit
+          path: latency_tester/bitstreams
+      - name: Build
+        run: |
+          ls -l latency_tester/bitstreams
+          # The same version string the gateware gets. The wheel's version
+          # number is worked out from it (latency_tester/version.py).
+          python -c "from gateware.version import git_describe; print(f'VERSION = {git_describe()!r}')" > latency_tester/_build_version.py
+          cat latency_tester/_build_version.py
+          pip install build
+          python -m build --wheel
+          ls -l dist
+      - name: Test
+        run: |
+          expected=$(python -c "from gateware.version import git_describe; print(git_describe())")
+          # The libusb1 package needs the library from the system here.
+          dpkg -s libusb-1.0-0 >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libusb-1.0-0)
+          python -m venv venv
+          venv/bin/pip install dist/latency_tester_8k-*.whl
+          # From another directory, so it's the installed one that runs.
+          mkdir empty
+          cd empty
+          test "$(../venv/bin/latte version)" = "$expected"
+          # The license files are in it.
+          ls ../venv/lib/python*/site-packages/latency_tester_8k-*.dist-info/licenses/{LICENSE-MIT,LICENSE-BSD-3-Clause,THIRD_PARTY_LICENSES.txt}
+          # With no Cynthion there, these still have to get as far as looking
+          # for one: with a working libusb, and for the second one with the
+          # bitstream that's inside.
+          output=$(../venv/bin/latte status 2>&1 || true)
+          echo "$output"
+          grep -q "no Cynthion running the latency tester gateware found" <<<"$output"
+          output=$(../venv/bin/latte configure --internal-host 2>&1 || true)
+          echo "$output"
+          grep -q "latency-internal-host.bit" <<<"$output"
+          grep -q "No Cynthion found" <<<"$output"
+      - name: Find the wheel
+        id: wheel
+        run: echo "path=$(ls dist/latency_tester_8k-*.whl)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.wheel.outputs.path }}
+          archive: false
+          if-no-files-found: error

@@ -1,0 +1,13 @@
+build/
+build-host/
+__pycache__/
+*.bin
+*.bin.json
+latency-*.json
+*.bit
+dist/
+*.spec
+latency_tester/_build_version.py
+latency_tester/bitstreams/
+*.egg-info/
+*.whl
